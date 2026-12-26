@@ -1,10 +1,11 @@
 import { SoundPlayer } from "./audio.js";
-import { BASE_HEIGHT, BASE_WIDTH, CHARACTERS, LEVELS } from "./config.js";
+import { CHARACTERS, LEVELS } from "./config.js";
 import { SnakeGame, mapActiveZone } from "./game.js";
 import { WebHandTracker } from "./handTracker.js";
 
 const $ = (id) => document.getElementById(id);
 
+const stageWrap = $("stageWrap");
 const canvas = $("gameCanvas");
 const ctx = canvas.getContext("2d");
 const videoEl = $("webcam");
@@ -17,7 +18,7 @@ let lastFrameTime = performance.now();
 let smoothFps = 60;
 let toastTimer = null;
 
-function showToast(msg, durationMs = 3000) {
+function showToast(msg, durationMs = 2800) {
   const el = $("toast");
   el.textContent = msg;
   el.classList.add("show");
@@ -29,40 +30,61 @@ const game = new SnakeGame(sound, syncUI);
 sound.enabled = !game.getSnapshot().muted;
 game.loadDonutAsset("./assets/donut.png");
 
+// Full-viewport dynamic canvas sizing (crisp HiDPI on portrait phones & desktops)
 function syncCanvasResolution() {
+  const rect = stageWrap.getBoundingClientRect();
+  const w = Math.max(240, Math.round(rect.width));
+  const h = Math.max(240, Math.round(rect.height));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = BASE_WIDTH * dpr;
-  canvas.height = BASE_HEIGHT * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-syncCanvasResolution();
-window.addEventListener("resize", syncCanvasResolution);
 
-function toCanvasCoords(clientX, clientY) {
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  game.resize(w, h);
+}
+
+const ro = new ResizeObserver(syncCanvasResolution);
+ro.observe(stageWrap);
+window.addEventListener("resize", syncCanvasResolution);
+window.addEventListener("orientationchange", () => setTimeout(syncCanvasResolution, 120));
+syncCanvasResolution();
+
+function toCanvasCoords(clientX, clientY, isTouch = false) {
   const rect = canvas.getBoundingClientRect();
+  // Lift touch target slightly upward so your finger doesn't hide the snake head
+  const yOffset = isTouch ? -28 : 0;
   return {
-    x: ((clientX - rect.left) / rect.width) * BASE_WIDTH,
-    y: ((clientY - rect.top) / rect.height) * BASE_HEIGHT,
+    x: clientX - rect.left,
+    y: clientY - rect.top + yOffset,
   };
 }
 
 canvas.addEventListener("pointermove", (e) => {
   if (!useCamera) {
-    pointerPos = toCanvasCoords(e.clientX, e.clientY);
+    pointerPos = toCanvasCoords(e.clientX, e.clientY, e.pointerType === "touch");
   }
 });
 
 canvas.addEventListener("pointerdown", (e) => {
   sound.unlock();
   if (!useCamera) {
-    pointerPos = toCanvasCoords(e.clientX, e.clientY);
+    pointerPos = toCanvasCoords(e.clientX, e.clientY, e.pointerType === "touch");
   }
 });
 
-canvas.addEventListener("pointerleave", () => {
-  if (!useCamera) {
+canvas.addEventListener("pointerup", (e) => {
+  if (!useCamera && e.pointerType === "touch") {
+    // Pause anchor gently when lifting finger on mobile
     pointerPos = null;
   }
+});
+
+canvas.addEventListener("pointercancel", () => {
+  if (!useCamera) pointerPos = null;
+});
+
+canvas.addEventListener("pointerleave", (e) => {
+  if (!useCamera && e.pointerType !== "touch") pointerPos = null;
 });
 
 function renderLevelCards() {
@@ -105,7 +127,7 @@ function renderCharCards() {
         </div>
       </div>
       <div class="card-desc">${ch.perk}</div>
-      <div class="card-meta">${i === snap.characterIndex ? "EQUIPPED" : "CLICK TO EQUIP"}</div>
+      <div class="card-meta">${i === snap.characterIndex ? "EQUIPPED" : "TAP TO EQUIP"}</div>
     `;
     card.addEventListener("click", () => {
       sound.unlock();
@@ -123,19 +145,17 @@ function syncUI(snap) {
   $("btnLevels").style.borderColor = snap.level.accentColor;
   $("btnChars").textContent = `SKIN: ${snap.character.name}`;
   $("btnChars").style.borderColor = snap.character.accentColor;
-  $("btnPause").textContent = snap.paused ? "RESUME" : "PAUSE";
+  $("btnPause").innerHTML = snap.paused ? '▶ <span class="hide-xs">RESUME</span>' : '⏸ <span class="hide-xs">PAUSE</span>';
   $("btnSens").textContent = `SENS: ${snap.sensitivityLabel}`;
-  $("btnSound").textContent = snap.muted ? "SOUND: OFF" : "SOUND: ON";
+  $("btnSound").textContent = snap.muted ? "SFX: OFF" : "SFX: ON";
 
-  // Goal & Quest pills
   const showPills = snap.overlayMode === "play";
   $("pillsRow").classList.toggle("hidden", !showPills);
-  $("goalText").textContent = `WIN GOAL: ${snap.score} / ${snap.level.targetScore}`;
+  $("goalText").textContent = `GOAL: ${snap.score} / ${snap.level.targetScore}`;
   $("goalFill").style.width = `${Math.min(100, (snap.score / snap.level.targetScore) * 100)}%`;
   $("questText").textContent = `QUEST: ${snap.mission.title} (+${snap.mission.reward})`;
   $("questFill").style.width = `${Math.min(100, (snap.mission.progress / Math.max(1, snap.mission.target)) * 100)}%`;
 
-  // Overlays
   const overlays = {
     start: "overlayStart",
     pause: "overlayPause",
@@ -164,12 +184,14 @@ function syncUI(snap) {
     $("btnNextLevel").classList.toggle("hidden", snap.levelIndex >= LEVELS.length - 1);
   }
 
-  // Start screen badges
   $("startLevelBadge").textContent = `LV.${snap.levelIndex + 1} ${snap.level.name} · Goal ${snap.level.targetScore}`;
   $("startSkinBadge").textContent = `SKIN: ${snap.character.name}`;
-  $("btnToggleCam").textContent = useCamera ? "CAMERA: ON" : "CAMERA: OFF";
+  $("btnToggleCam").textContent = useCamera ? "CAM: ON" : "CAM: OFF";
   $("btnSkeleton").classList.toggle("hidden", !useCamera);
-  $("btnSkeleton").textContent = snap.showSkeleton ? "SKELETON: ON" : "SKELETON: OFF";
+  $("btnSkeleton").textContent = snap.showSkeleton ? "SKEL: ON" : "SKEL: OFF";
+
+  // Recalculate canvas height after HUD row toggles
+  requestAnimationFrame(syncCanvasResolution);
 }
 
 function stopCamera() {
@@ -187,7 +209,7 @@ async function startWithCamera() {
   const status = $("startStatus");
   btn.disabled = true;
   status.classList.remove("hidden");
-  status.textContent = "Starting webcam & loading MediaPipe...";
+  status.textContent = "Starting camera & loading MediaPipe...";
 
   try {
     handTracker = new WebHandTracker();
@@ -197,12 +219,12 @@ async function startWithCamera() {
     useCamera = true;
     status.classList.add("hidden");
     game.reset();
-    showToast("Camera ready! Raise your index finger to steer.");
+    showToast("Camera ready! Raise your index finger.");
   } catch (err) {
     console.warn("Camera init failed:", err);
     stopCamera();
-    status.textContent = `Camera unavailable (${err.message || "permission denied"}). Click Mouse / Touch mode to play!`;
-    showToast("Camera unavailable — try Mouse / Touch mode!", 4200);
+    status.textContent = `Camera unavailable (${err.message || "permission denied"}). Tap Touch / Mouse mode to play!`;
+    showToast("Camera unavailable — try Touch / Mouse mode!", 4000);
   } finally {
     btn.disabled = false;
   }
@@ -213,10 +235,9 @@ function startWithMouse() {
   stopCamera();
   $("startStatus").classList.add("hidden");
   game.reset();
-  showToast("Mouse / Touch mode active — move cursor to lead the snake!");
+  showToast("Slide your finger or mouse to steer!");
 }
 
-// Button wiring
 $("btnStartCam").addEventListener("click", startWithCamera);
 $("btnStartMouse").addEventListener("click", startWithMouse);
 $("btnLevels").addEventListener("click", () => game.setOverlay(game.overlayMode === "levels" ? "play" : "levels"));
@@ -237,15 +258,18 @@ $("btnSkeleton").addEventListener("click", () => {
 $("btnToggleCam").addEventListener("click", () => {
   if (useCamera) {
     stopCamera();
-    showToast("Switched to Mouse / Touch mode");
+    showToast("Switched to Touch / Mouse mode");
   } else {
     startWithCamera();
   }
 });
 
-// Modal buttons
-$("btnCloseLevels").addEventListener("click", () => game.setOverlay(game.gameOver ? "gameover" : game.won ? "victory" : game.paused ? "pause" : "play"));
-$("btnCloseChars").addEventListener("click", () => game.setOverlay(game.gameOver ? "gameover" : game.won ? "victory" : game.paused ? "pause" : "play"));
+$("btnCloseLevels").addEventListener("click", () =>
+  game.setOverlay(game.gameOver ? "gameover" : game.won ? "victory" : game.paused ? "pause" : "play")
+);
+$("btnCloseChars").addEventListener("click", () =>
+  game.setOverlay(game.gameOver ? "gameover" : game.won ? "victory" : game.paused ? "pause" : "play")
+);
 $("btnResume").addEventListener("click", () => game.togglePause());
 $("btnPauseLevels").addEventListener("click", () => game.setOverlay("levels"));
 $("btnPauseChars").addEventListener("click", () => game.setOverlay("chars"));
@@ -256,7 +280,6 @@ $("btnNextLevel").addEventListener("click", () => game.nextLevel());
 $("btnWinReplay").addEventListener("click", () => game.reset());
 $("btnWinLevels").addEventListener("click", () => game.setOverlay("levels"));
 
-// Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if ([" ", "arrowup", "arrowdown"].includes(k)) e.preventDefault();
@@ -290,15 +313,11 @@ window.addEventListener("keydown", (e) => {
     }
   } else if (["1", "2", "3", "4"].includes(k)) {
     const idx = Number(k) - 1;
-    if (game.overlayMode === "chars") {
-      game.selectCharacter(idx);
-    } else if (game.overlayMode !== "start") {
-      game.selectLevel(idx);
-    }
+    if (game.overlayMode === "chars") game.selectCharacter(idx);
+    else if (game.overlayMode !== "start") game.selectLevel(idx);
   }
 });
 
-// Live animation loop
 function tick(now) {
   const dt = Math.max(0.001, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
@@ -311,7 +330,7 @@ function tick(now) {
     const res = handTracker.detect();
     landmarks = res.landmarks;
     if (res.tip) {
-      target = mapActiveZone(res.tip.x, res.tip.y, game.sensitivity);
+      target = mapActiveZone(res.tip.x, res.tip.y, game.sensitivity, game.width, game.height);
     }
   } else if (pointerPos) {
     target = pointerPos;
@@ -320,12 +339,11 @@ function tick(now) {
   game.update(target, dt);
   game.render(ctx, videoEl, useCamera, landmarks);
 
-  // Live lightweight HUD updates (combo bar + FPS)
-  $("hudFps").textContent = `FPS: ${Math.round(smoothFps)}`;
+  $("hudFps").textContent = `${Math.round(smoothFps)} FPS`;
   const comboWrap = $("comboBadge");
   if (game.comboCount >= 2 && game.comboTimer > 0 && !game.gameOver && !game.won) {
     comboWrap.classList.remove("hidden");
-    $("comboLabel").textContent = `COMBO ×${game.comboCount}`;
+    $("comboLabel").textContent = `×${game.comboCount}`;
     $("comboFill").style.width = `${Math.min(100, (game.comboTimer / game.comboWindow) * 100)}%`;
   } else {
     comboWrap.classList.add("hidden");

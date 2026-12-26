@@ -2,39 +2,45 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#11161f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Fingertip Serpent — AI Virtual Snake Game</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./style.css?v=2" />
   </head>
   <body>
     <div class="app">
-      <div class="stage">
-        <video id="webcam" playsinline muted class="hidden"></video>
-        <canvas id="gameCanvas"></canvas>
-
-        <!-- Top HUD Bar -->
-        <header class="hud-top">
-          <div class="stat stat-score">SCORE: <span id="hudScore">0</span></div>
-          <div class="stat stat-best">BEST: <span id="hudBest">0</span></div>
-
-          <button id="btnLevels" class="hud-btn">LV.1 CLASSIC</button>
-          <button id="btnChars" class="hud-btn">SKIN: EMERALD</button>
-          <button id="btnRestart" class="hud-btn hud-btn-green">RESTART (R)</button>
-          <button id="btnPause" class="hud-btn hud-btn-amber">PAUSE</button>
-
-          <div class="hud-spacer"></div>
-
-          <div id="comboBadge" class="combo-badge hidden">
-            <span id="comboLabel">COMBO ×2</span>
-            <div class="combo-bar"><div id="comboFill"></div></div>
+      <!-- Top HUD (stacked cleanly above canvas so it never crushes playfield) -->
+      <header class="hud-top">
+        <div class="hud-row-main">
+          <div class="stats-group">
+            <div class="stat stat-score">SCORE <span id="hudScore">0</span></div>
+            <div class="stat stat-best">BEST <span id="hudBest">0</span></div>
           </div>
-          <div id="hudFps" class="stat-fps">FPS: 60</div>
-        </header>
 
-        <!-- Goal & Quest Progress Pills -->
+          <div class="hud-controls">
+            <button id="btnLevels" class="hud-btn">LV.1 CLASSIC</button>
+            <button id="btnChars" class="hud-btn">SKIN: EMERALD</button>
+            <button id="btnRestart" class="hud-btn hud-btn-green" aria-label="Restart">↻ <span class="hide-xs">RESTART</span></button>
+            <button id="btnPause" class="hud-btn hud-btn-amber" aria-label="Pause">⏸ <span class="hide-xs">PAUSE</span></button>
+          </div>
+
+          <div class="hud-right">
+            <div id="comboBadge" class="combo-badge hidden">
+              <span id="comboLabel">×2</span>
+              <div class="combo-bar"><div id="comboFill"></div></div>
+            </div>
+            <div id="hudFps" class="stat-fps">60 FPS</div>
+          </div>
+        </div>
+
+        <!-- Goal & Quest progress strip (compact, zero overlap with canvas) -->
         <div id="pillsRow" class="pills-row hidden">
           <div class="pill">
-            <div id="goalText" class="pill-label">WIN GOAL: 0 / 10</div>
+            <div id="goalText" class="pill-label">GOAL: 0 / 10</div>
             <div class="pill-track"><div id="goalFill" class="pill-fill-green" style="width: 0%"></div></div>
           </div>
           <div class="pill pill-quest">
@@ -42,103 +48,103 @@
             <div class="pill-track"><div id="questFill" class="pill-fill-cyan" style="width: 0%"></div></div>
           </div>
         </div>
+      </header>
 
-        <!-- Bottom Bar -->
-        <footer class="hud-bottom">
-          <div class="hint-text">R: Restart · L/1–4: Levels · C: Skin · P/Space: Pause · S: Sensitivity · M: Sound</div>
-          <div class="bottom-actions">
-            <button id="btnToggleCam" class="mini-btn">CAMERA: OFF</button>
-            <button id="btnSkeleton" class="mini-btn hidden">SKELETON: OFF</button>
-            <button id="btnSens" class="mini-btn">SENS: MED</button>
-            <button id="btnSound" class="mini-btn">SOUND: ON</button>
-          </div>
-        </footer>
-
-        <!-- Start Overlay -->
-        <div id="overlayStart" class="overlay">
-          <div class="modal-card">
-            <h1 class="brand-title">Fingertip Serpent</h1>
-            <p class="brand-sub">
-              Steer your snake with your <strong>index finger</strong> via webcam (MediaPipe Web), or play instantly with mouse / touch.
-              Eat donuts, dodge orange NPCs &amp; walls, chain combos, and clear all 4 arenas!
-            </p>
-            <div class="start-badges">
-              <span id="startLevelBadge" class="badge-pill">LV.1 CLASSIC · Goal 10</span>
-              <span id="startSkinBadge" class="badge-pill">SKIN: EMERALD</span>
-              <span class="badge-pill">No Backend · Runs in Browser</span>
-            </div>
-            <div class="start-buttons">
-              <button id="btnStartCam" class="primary-btn">START WITH CAMERA</button>
-              <button id="btnStartMouse" class="secondary-btn">PLAY WITH MOUSE / TOUCH</button>
-            </div>
-            <p id="startStatus" class="start-status hidden"></p>
-          </div>
-        </div>
-
-        <!-- Level Select Overlay -->
-        <div id="overlayLevels" class="overlay hidden">
-          <div class="modal-card modal-wide">
-            <h2 class="modal-heading">SELECT LEVEL</h2>
-            <div id="levelGrid" class="card-grid"></div>
-            <button id="btnCloseLevels" class="secondary-btn">CLOSE (L / ESC)</button>
-          </div>
-        </div>
-
-        <!-- Character Select Overlay -->
-        <div id="overlayChars" class="overlay hidden">
-          <div class="modal-card modal-wide">
-            <h2 class="modal-heading">SELECT CHARACTER</h2>
-            <div id="charGrid" class="card-grid"></div>
-            <button id="btnCloseChars" class="secondary-btn">CLOSE (C / ESC)</button>
-          </div>
-        </div>
-
-        <!-- Pause Overlay -->
-        <div id="overlayPause" class="overlay hidden">
-          <div class="modal-card">
-            <h2 class="modal-heading">PAUSED</h2>
-            <div class="btn-row">
-              <button id="btnResume" class="primary-btn">RESUME (P)</button>
-              <button id="btnPauseLevels" class="secondary-btn">LEVELS (L)</button>
-              <button id="btnPauseChars" class="secondary-btn">SKINS (C)</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Game Over Overlay -->
-        <div id="overlayGameOver" class="overlay hidden">
-          <div class="modal-card modal-danger">
-            <h2 class="modal-heading heading-danger">GAME OVER</h2>
-            <div id="goCause" class="cause-pill">CAUSE: HIT NPC!</div>
-            <div id="goStats" class="modal-stats">Score: 0 / 10 · Best: 0</div>
-            <div id="goRecord" class="record-badge hidden">NEW HIGH SCORE!</div>
-            <div class="btn-row">
-              <button id="btnGoRestart" class="primary-btn">RESTART (R)</button>
-              <button id="btnGoLevels" class="secondary-btn">LEVELS (L)</button>
-              <button id="btnGoChars" class="secondary-btn">SKINS (C)</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Victory Overlay -->
-        <div id="overlayVictory" class="overlay hidden">
-          <div class="modal-card modal-victory">
-            <h2 class="modal-heading heading-victory">YOU WIN!</h2>
-            <div id="winSub" class="victory-sub">LV.1 CLASSIC CLEARED!</div>
-            <div id="winStats" class="modal-stats">Score: 10 · Best: 10 · Quests: 1</div>
-            <div id="winRecord" class="record-badge hidden">NEW HIGH SCORE!</div>
-            <div class="btn-row">
-              <button id="btnNextLevel" class="primary-btn">NEXT LEVEL (N)</button>
-              <button id="btnWinReplay" class="secondary-btn">REPLAY (R)</button>
-              <button id="btnWinLevels" class="secondary-btn">LEVELS (L)</button>
-            </div>
-          </div>
-        </div>
-
+      <!-- Full-bleed responsive game canvas -->
+      <main id="stageWrap" class="stage">
+        <video id="webcam" playsinline muted class="hidden"></video>
+        <canvas id="gameCanvas"></canvas>
         <div id="toast" class="toast"></div>
+      </main>
+
+      <!-- Bottom action bar (thumb-friendly on mobile) -->
+      <footer class="hud-bottom">
+        <div class="hint-text">R: Restart · L/1–4: Levels · C: Skin · P/Space: Pause · S: Sensitivity · M: Sound</div>
+        <div class="bottom-actions">
+          <button id="btnToggleCam" class="mini-btn">CAM: OFF</button>
+          <button id="btnSkeleton" class="mini-btn hidden">SKEL: OFF</button>
+          <button id="btnSens" class="mini-btn">SENS: MED</button>
+          <button id="btnSound" class="mini-btn">SFX: ON</button>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Fixed viewport overlays (always centered & scrollable on any phone) -->
+    <div id="overlayStart" class="overlay">
+      <div class="modal-card">
+        <h1 class="brand-title">Fingertip Serpent</h1>
+        <p class="brand-sub">
+          Steer your snake with your <strong>index finger</strong> via webcam (MediaPipe Web), or play instantly with
+          <strong>mouse / touch</strong>. Eat donuts, dodge orange NPCs &amp; walls, and clear all 4 arenas!
+        </p>
+        <div class="start-badges">
+          <span id="startLevelBadge" class="badge-pill">LV.1 CLASSIC · Goal 10</span>
+          <span id="startSkinBadge" class="badge-pill">SKIN: EMERALD</span>
+          <span class="badge-pill">Runs in Browser</span>
+        </div>
+        <div class="start-buttons">
+          <button id="btnStartCam" class="primary-btn">START WITH CAMERA</button>
+          <button id="btnStartMouse" class="secondary-btn">PLAY WITH TOUCH / MOUSE</button>
+        </div>
+        <p id="startStatus" class="start-status hidden"></p>
       </div>
     </div>
 
-    <script type="module" src="./js/main.js"></script>
+    <div id="overlayLevels" class="overlay hidden">
+      <div class="modal-card modal-wide">
+        <h2 class="modal-heading">SELECT LEVEL</h2>
+        <div id="levelGrid" class="card-grid"></div>
+        <button id="btnCloseLevels" class="secondary-btn">CLOSE</button>
+      </div>
+    </div>
+
+    <div id="overlayChars" class="overlay hidden">
+      <div class="modal-card modal-wide">
+        <h2 class="modal-heading">SELECT CHARACTER</h2>
+        <div id="charGrid" class="card-grid"></div>
+        <button id="btnCloseChars" class="secondary-btn">CLOSE</button>
+      </div>
+    </div>
+
+    <div id="overlayPause" class="overlay hidden">
+      <div class="modal-card">
+        <h2 class="modal-heading">PAUSED</h2>
+        <div class="btn-row">
+          <button id="btnResume" class="primary-btn">RESUME</button>
+          <button id="btnPauseLevels" class="secondary-btn">LEVELS</button>
+          <button id="btnPauseChars" class="secondary-btn">SKINS</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="overlayGameOver" class="overlay hidden">
+      <div class="modal-card modal-danger">
+        <h2 class="modal-heading heading-danger">GAME OVER</h2>
+        <div id="goCause" class="cause-pill">CAUSE: HIT NPC!</div>
+        <div id="goStats" class="modal-stats">Score: 0 / 10 · Best: 0</div>
+        <div id="goRecord" class="record-badge hidden">NEW HIGH SCORE!</div>
+        <div class="btn-row">
+          <button id="btnGoRestart" class="primary-btn">RESTART</button>
+          <button id="btnGoLevels" class="secondary-btn">LEVELS</button>
+          <button id="btnGoChars" class="secondary-btn">SKINS</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="overlayVictory" class="overlay hidden">
+      <div class="modal-card modal-victory">
+        <h2 class="modal-heading heading-victory">YOU WIN!</h2>
+        <div id="winSub" class="victory-sub">LV.1 CLASSIC CLEARED!</div>
+        <div id="winStats" class="modal-stats">Score: 10 · Best: 10 · Quests: 1</div>
+        <div id="winRecord" class="record-badge hidden">NEW HIGH SCORE!</div>
+        <div class="btn-row">
+          <button id="btnNextLevel" class="primary-btn">NEXT LEVEL</button>
+          <button id="btnWinReplay" class="secondary-btn">REPLAY</button>
+          <button id="btnWinLevels" class="secondary-btn">LEVELS</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./js/main.js?v=2"></script>
   </body>
 </html>

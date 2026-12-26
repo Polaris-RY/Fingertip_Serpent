@@ -84,14 +84,15 @@ export function saveProfile(profile) {
   }
 }
 
-export function mapActiveZone(normX, normY, preset) {
+export function mapActiveZone(normX, normY, preset, width = BASE_WIDTH, height = BASE_HEIGHT) {
   const denomX = Math.max(0.01, 1 - 2 * preset.marginX);
   const denomY = Math.max(0.01, 1 - 2 * preset.marginY);
   const tx = clamp((normX - preset.marginX) / denomX, 0, 1);
   const ty = clamp((normY - preset.marginY) / denomY, 0, 1);
+  const pad = Math.max(16, Math.round(Math.min(width, height) * 0.04));
   return {
-    x: PLAY_PADDING + tx * (BASE_WIDTH - 2 * PLAY_PADDING),
-    y: PLAY_TOP_PAD + ty * (BASE_HEIGHT - PLAY_TOP_PAD - PLAY_BOTTOM_PAD),
+    x: pad + tx * Math.max(1, width - 2 * pad),
+    y: pad + ty * Math.max(1, height - 2 * pad),
   };
 }
 
@@ -175,10 +176,12 @@ export class SnakeGame {
     this.onStateChange = onStateChange;
     this.width = BASE_WIDTH;
     this.height = BASE_HEIGHT;
-    this.playLeft = PLAY_PADDING;
-    this.playRight = BASE_WIDTH - PLAY_PADDING;
-    this.playTop = PLAY_TOP_PAD;
-    this.playBottom = BASE_HEIGHT - PLAY_BOTTOM_PAD;
+    this.playPad = 20;
+    this.playLeft = this.playPad;
+    this.playRight = BASE_WIDTH - this.playPad;
+    this.playTop = this.playPad;
+    this.playBottom = BASE_HEIGHT - this.playPad;
+    this.scaleFactor = 1;
 
     const profile = loadProfile();
     this.highScore = profile.highScore;
@@ -239,11 +242,67 @@ export class SnakeGame {
     });
   }
 
+  resize(newWidth, newHeight) {
+    const w = Math.max(240, Math.round(newWidth));
+    const h = Math.max(240, Math.round(newHeight));
+    if (w === this.width && h === this.height) return;
+    const prevW = this.width;
+    const prevH = this.height;
+    const sx = w / prevW;
+    const sy = h / prevH;
+
+    this.width = w;
+    this.height = h;
+    // Scale sprites/hitboxes smoothly for portrait phones vs large desktops
+    this.scaleFactor = clamp(Math.min(w, h) / 640, 0.58, 1.08);
+    this.playPad = Math.max(14, Math.round(22 * this.scaleFactor));
+    this.playLeft = this.playPad;
+    this.playRight = Math.max(this.playLeft + 10, w - this.playPad);
+    this.playTop = this.playPad;
+    this.playBottom = Math.max(this.playTop + 10, h - this.playPad);
+
+    this.initialLength = Math.round(150 * this.scaleFactor);
+    this.collisionBuffer = Math.round(115 * this.scaleFactor);
+    this.collisionDistance = Math.max(6, Math.round(8 * this.scaleFactor));
+    this._applyLevelAssets();
+
+    // Scale active entities proportionally so resizing doesn't teleport things offscreen
+    this.foodPos = {
+      x: clamp(Math.round(this.foodPos.x * sx), this.playLeft + this.foodSize / 2, this.playRight - this.foodSize / 2),
+      y: clamp(Math.round(this.foodPos.y * sy), this.playTop + this.foodSize / 2, this.playBottom - this.foodSize / 2),
+    };
+    this.points = this.points.map((p) => ({
+      x: clamp(p.x * sx, this.playLeft, this.playRight),
+      y: clamp(p.y * sy, this.playTop, this.playBottom),
+    }));
+    if (this.previousHead) {
+      this.previousHead = {
+        x: clamp(this.previousHead.x * sx, this.playLeft, this.playRight),
+        y: clamp(this.previousHead.y * sy, this.playTop, this.playBottom),
+      };
+    }
+    if (this.smoothedHead) {
+      this.smoothedHead = {
+        x: clamp(this.smoothedHead.x * sx, this.playLeft, this.playRight),
+        y: clamp(this.smoothedHead.y * sy, this.playTop, this.playBottom),
+      };
+    }
+    this.npcs = buildLevelNpcs(this.levelIndex, this.playLeft, this.playTop, this.playRight, this.playBottom).map(
+      (npc) => ({
+        ...npc,
+        radius: Math.max(13, Math.round(npc.radius * this.scaleFactor)),
+        vx: npc.vx * Math.max(0.65, this.scaleFactor),
+        vy: npc.vy * Math.max(0.65, this.scaleFactor),
+      })
+    );
+  }
+
   _applyLevelAssets() {
     const cfg = this.level;
-    this.foodSize = Math.round(68 * cfg.foodScale);
-    this.growthPerFood = cfg.growthPerFood;
-    this.eatDistance = this.foodSize * 0.60 + 18 + this.character.eatBonusRadius;
+    const sf = this.scaleFactor || 1;
+    this.foodSize = Math.max(36, Math.round(68 * cfg.foodScale * sf));
+    this.growthPerFood = Math.round(cfg.growthPerFood * sf);
+    this.eatDistance = this.foodSize * 0.62 + Math.round(16 * sf) + this.character.eatBonusRadius * sf;
     this.obstacles = buildLevelObstacles(
       this.levelIndex,
       this.playLeft,
@@ -287,7 +346,12 @@ export class SnakeGame {
       this.playTop,
       this.playRight,
       this.playBottom
-    );
+    ).map((npc) => ({
+      ...npc,
+      radius: Math.max(13, Math.round(npc.radius * this.scaleFactor)),
+      vx: npc.vx * Math.max(0.65, this.scaleFactor),
+      vy: npc.vy * Math.max(0.65, this.scaleFactor),
+    }));
 
     this.missionStep = 0;
     this.missionsCompleted = 0;
@@ -397,9 +461,9 @@ export class SnakeGame {
   }
 
   _pickFoodPosition() {
-    const marginX = Math.max(this.playLeft + this.foodSize / 2 + 24, 96);
-    const marginTop = Math.max(this.playTop + this.foodSize / 2 + 24, 150);
-    const marginBottom = Math.max(PLAY_BOTTOM_PAD + this.foodSize / 2 + 24, 90);
+    const marginX = Math.max(this.playLeft + this.foodSize / 2 + 12, 42);
+    const marginTop = Math.max(this.playTop + this.foodSize / 2 + 12, 42);
+    const marginBottom = Math.max(this.playPad + this.foodSize / 2 + 12, 42);
     const minX = Math.min(marginX, this.width / 2);
     const maxX = Math.max(minX, this.width - marginX);
     const minY = Math.min(marginTop, this.height / 2);
@@ -1049,6 +1113,7 @@ export class SnakeGame {
     const n = this.points.length;
     if (n === 0) return;
     const ch = this.character;
+    const sf = this.scaleFactor || 1;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
@@ -1057,7 +1122,7 @@ export class SnakeGame {
       for (let i = 0; i < n - 1; i++) {
         const t = i / Math.max(1, n - 1);
         ctx.strokeStyle = ch.outlineColor;
-        ctx.lineWidth = 17 + 12 * t;
+        ctx.lineWidth = (17 + 12 * t) * sf;
         ctx.beginPath();
         ctx.moveTo(this.points[i].x, this.points[i].y);
         ctx.lineTo(this.points[i + 1].x, this.points[i + 1].y);
@@ -1068,7 +1133,7 @@ export class SnakeGame {
         const t = i / Math.max(1, n - 1);
         const hitSeg = this.gameOver && this.deathSegmentIdx !== null && Math.abs(i - this.deathSegmentIdx) <= 1;
         ctx.strokeStyle = hitSeg ? "#ff3c3c" : lerpColor(ch.tailColor, ch.headColor, t);
-        ctx.lineWidth = 10 + 12 * t;
+        ctx.lineWidth = (10 + 12 * t) * sf;
         ctx.beginPath();
         ctx.moveTo(this.points[i].x, this.points[i].y);
         ctx.lineTo(this.points[i + 1].x, this.points[i + 1].y);
@@ -1076,12 +1141,12 @@ export class SnakeGame {
       }
       // Glossy spine
       ctx.strokeStyle = ch.spineColor;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = Math.max(1.4, 2.2 * sf);
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
         const pt = this.points[i];
-        if (i === 0) ctx.moveTo(pt.x, pt.y - 3);
-        else ctx.lineTo(pt.x, pt.y - 3);
+        if (i === 0) ctx.moveTo(pt.x, pt.y - 3 * sf);
+        else ctx.lineTo(pt.x, pt.y - 3 * sf);
       }
       ctx.stroke();
     }
@@ -1093,81 +1158,81 @@ export class SnakeGame {
 
     // Shield bubble
     if (this.shieldActive || (this.shieldInvuln > 0 && Math.floor(this.elapsed * 14) % 2 === 0)) {
-      const pulse = Math.sin(this.elapsed * 8) * 2;
+      const pulse = Math.sin(this.elapsed * 8) * 2 * sf;
       ctx.strokeStyle = "#5febff";
-      ctx.lineWidth = 3;
+      ctx.lineWidth = Math.max(2, 3 * sf);
       ctx.beginPath();
-      ctx.arc(head.x, head.y, 26 + pulse, 0, Math.PI * 2);
+      ctx.arc(head.x, head.y, 26 * sf + pulse, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     // Solar dragon horns
     if (ch.id === "solar") {
       for (const side of [-1, 1]) {
-        const bx = head.x - dx * 4 + px * side * 12;
-        const by = head.y - dy * 4 + py * side * 12;
-        const tx = head.x - dx * 19 + px * side * 18;
-        const ty = head.y - dy * 19 + py * side * 18;
+        const bx = head.x - dx * 4 * sf + px * side * 12 * sf;
+        const by = head.y - dy * 4 * sf + py * side * 12 * sf;
+        const tx = head.x - dx * 19 * sf + px * side * 18 * sf;
+        const ty = head.y - dy * 19 * sf + py * side * 18 * sf;
         ctx.strokeStyle = "#f0462d";
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 5 * sf;
         ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
         ctx.strokeStyle = "#ffe66e";
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2 * sf;
         ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
       }
     }
 
     // Forked tongue
     if (!this.gameOver && Math.sin(this.elapsed * 10) > 0.35) {
-      const tx1 = head.x + dx * 15;
-      const ty1 = head.y + dy * 15;
-      const tx2 = head.x + dx * 27;
-      const ty2 = head.y + dy * 27;
+      const tx1 = head.x + dx * 15 * sf;
+      const ty1 = head.y + dy * 15 * sf;
+      const tx2 = head.x + dx * 27 * sf;
+      const ty2 = head.y + dy * 27 * sf;
       ctx.strokeStyle = "#f53c3c";
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = Math.max(1.5, 2.2 * sf);
       ctx.beginPath();
       ctx.moveTo(tx1, ty1); ctx.lineTo(tx2, ty2);
-      ctx.moveTo(tx2, ty2); ctx.lineTo(tx2 + (dx + px * 0.6) * 6, ty2 + (dy + py * 0.6) * 6);
-      ctx.moveTo(tx2, ty2); ctx.lineTo(tx2 + (dx - px * 0.6) * 6, ty2 + (dy - py * 0.6) * 6);
+      ctx.moveTo(tx2, ty2); ctx.lineTo(tx2 + (dx + px * 0.6) * 6 * sf, ty2 + (dy + py * 0.6) * 6 * sf);
+      ctx.moveTo(tx2, ty2); ctx.lineTo(tx2 + (dx - px * 0.6) * 6 * sf, ty2 + (dy - py * 0.6) * 6 * sf);
       ctx.stroke();
     }
 
     // Head
     ctx.fillStyle = ch.outlineColor;
-    ctx.beginPath(); ctx.arc(head.x, head.y, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(head.x, head.y, 18 * sf, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = this.gameOver ? "#ff5041" : ch.headColor;
-    ctx.beginPath(); ctx.arc(head.x, head.y, 15, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(head.x, head.y, 15 * sf, 0, Math.PI * 2); ctx.fill();
 
     // Rosy cheeks for Sakura
     if (ch.id === "sakura") {
       ctx.fillStyle = "#ff7391";
       for (const side of [-1, 1]) {
         ctx.beginPath();
-        ctx.arc(head.x + dx * 2 + px * side * 11, head.y + dy * 2 + py * side * 11, 3.2, 0, Math.PI * 2);
+        ctx.arc(head.x + dx * 2 * sf + px * side * 11 * sf, head.y + dy * 2 * sf + py * side * 11 * sf, 3.2 * sf, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
     // Eyes / visor
     if (ch.id === "cyber") {
-      const p1x = head.x + dx * 6 + px * 10;
-      const p1y = head.y + dy * 6 + py * 10;
-      const p2x = head.x + dx * 6 - px * 10;
-      const p2y = head.y + dy * 6 - py * 10;
+      const p1x = head.x + dx * 6 * sf + px * 10 * sf;
+      const p1y = head.y + dy * 6 * sf + py * 10 * sf;
+      const p2x = head.x + dx * 6 * sf - px * 10 * sf;
+      const p2y = head.y + dy * 6 * sf - py * 10 * sf;
       ctx.strokeStyle = "#321428";
-      ctx.lineWidth = 8;
+      ctx.lineWidth = 8 * sf;
       ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
       ctx.strokeStyle = "#78f0ff";
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4 * sf;
       ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
     } else {
       for (const side of [-1, 1]) {
-        const ex = head.x + dx * 5 + px * side * 7;
-        const ey = head.y + dy * 5 + py * side * 7;
+        const ex = head.x + dx * 5 * sf + px * side * 7 * sf;
+        const ey = head.y + dy * 5 * sf + py * side * 7 * sf;
         ctx.fillStyle = "#ffffff";
-        ctx.beginPath(); ctx.arc(ex, ey, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(ex, ey, 5 * sf, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = "#141414";
-        ctx.beginPath(); ctx.arc(ex + dx * 1.5, ey + dy * 1.5, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(ex + dx * 1.5 * sf, ey + dy * 1.5 * sf, 2.2 * sf, 0, Math.PI * 2); ctx.fill();
       }
     }
   }
@@ -1229,20 +1294,21 @@ export class SnakeGame {
 
     if (this.missionBannerTimer > 0 && !this.gameOver && !this.won) {
       ctx.save();
-      ctx.font = "800 28px system-ui, sans-serif";
+      const fontSize = Math.max(18, Math.round(26 * this.scaleFactor));
+      ctx.font = `800 ${fontSize}px system-ui, sans-serif`;
       const tw = ctx.measureText(this.missionBannerText).width;
-      const bx = this.width / 2 - tw / 2 - 22;
-      const by = PLAY_TOP_PAD + 14;
+      const bx = this.width / 2 - tw / 2 - 20;
+      const by = this.playTop + 16;
       ctx.fillStyle = "rgba(22, 32, 42, 0.88)";
       ctx.strokeStyle = "#5fe1ff";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(bx, by, tw + 44, 48, 12);
+      ctx.roundRect(bx, by, tw + 40, fontSize + 20, 12);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = "#5febff";
       ctx.textAlign = "center";
-      ctx.fillText(this.missionBannerText, this.width / 2, by + 33);
+      ctx.fillText(this.missionBannerText, this.width / 2, by + fontSize + 4);
       ctx.restore();
     }
   }
