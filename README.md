@@ -31,6 +31,16 @@ Based on **Python**, **OpenCV**, and **MediaPipe**, **Fingertip Serpent** lets y
 
 ---
 
+## 🌐 Web Version (GitHub Pages)
+
+The browser edition lives in `docs/` (zero build step, runs 100% client-side) and deploys automatically via [`.github/workflows/pages.yml`](.github/workflows/pages.yml):
+
+* **Live URL (after enabling Pages):** `https://polaris-ry.github.io/Fingertip_Serpent/`
+* **Stack migration:** JavaScript · `getUserMedia` · MediaPipe Web (`@mediapipe/tasks-vision`) · HTML5 Canvas 2D · `localStorage` · Web Audio API
+* **Run locally:** `python -m http.server 8000 --directory docs` then open `http://localhost:8000`
+
+---
+
 ## 🛠️ Tech Stack
 
 * **Python 3.10+**
